@@ -77,7 +77,7 @@ test.each([
   expect(installed.stderr).toBe("")
   expect(installed.status).toBe(0)
   const version = readManifest(join(root, "herdr-plugin.toml")).version
-  const base = `https://github.com/saplaum/herdr-awtrix/releases/download/v${version}`
+  const base = `https://github.com/saplaum/agent-awtrix/releases/download/v${version}`
   expect(readFileSync(env.FIXTURE_REQUESTS!, "utf8").trim().split("\n")).toEqual([
     `${base}/SHA256SUMS`, `${base}/herdr-awtrix-${target}.tar.gz`,
   ])

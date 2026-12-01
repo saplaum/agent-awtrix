@@ -29,7 +29,7 @@ else
 fi
 
 archive="herdr-awtrix-${os}-${arch}.tar.gz"
-base="https://github.com/saplaum/herdr-awtrix/releases/download/v${version}"
+base="https://github.com/saplaum/agent-awtrix/releases/download/v${version}"
 mkdir -p "$root/bin"
 staging=$(mktemp -d "$root/bin/.install.XXXXXX")
 trap 'rm -rf "$staging"' 0

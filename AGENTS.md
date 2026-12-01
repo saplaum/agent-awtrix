@@ -46,6 +46,17 @@ Verified against Herdr 0.9.1 (protocol 22) on macOS and AWTRIX NG 1.2.2.
   the installed checkout existed but `bun` was missing. v0.2.0 uses a shell
   installer/launcher and a standalone binary instead. Bun is a development tool.
 
+## Rex
+
+- On Rex `0.1.0-preview.21` (API revision 18), `rex --autostart=false ls --json` returns
+  `{sessions: [...]}`; `rex block ls -s SESSION --json` gives `{blocks: [...]}`,
+  including `creator_name` and `placement`. `rex block call -s SESSION -b BLOCK
+  program_status` returns `{records: [...]}` as JSON without a `--json` flag.
+- Live OpenCode panes reported a root record plus named records; the same named
+  OpenCode sessions also appeared in multiple blocks. Match root mirrors by
+  owner, app and state; treat named records within a Rex session as one per app
+  and record ID, preferring the most recently updated copy.
+
 ## AWTRIX
 
 - **Two generations, two APIs, neither announces itself.**

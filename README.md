@@ -1,17 +1,46 @@
-# Herdr AWTRIX Plugin
+# Agent AWTRIX
 
-A Herdr plugin that shows your session's agent activity on an AWTRIX status
-pixel, directly over HTTP. Optional scrolling notifications name the workspace
-that needs attention.
+Agent AWTRIX works with **both Rex and Herdr** and shows agent activity on an AWTRIX clock
+over HTTP. A status pixel shows whether agents are working, blocked, or done.
+Optional scrolling notifications name the Rex session or Herdr workspace.
 
 <img src="screenshots/awtrix-green-dot.png" width="450" alt="AWTRIX display with a green status indicator at the bottom right">
 
-Herdr already tracks what each of its agents is doing — opencode, pi, agy,
-claude, codex, and the rest — so one pixel can speak for the whole terminal.
-The plugin reads `session.snapshot` twice a second and paints the
-highest-priority state it finds.
+| Backend | Status source | Setup |
+| --- | --- | --- |
+| Rex | Program status across local Rex sessions | [Run with Rex](#run-with-rex) |
+| Herdr | Agents detected in the Herdr session | [Install the Herdr plugin](#install-the-herdr-plugin) |
 
-## Behavior
+## Run with Rex
+
+With [Rex](https://www.superlogical.com/rex) running locally and `rex` and `bun`
+on your `PATH`, clone the repository and start the writer:
+
+```sh
+git clone https://github.com/saplaum/agent-awtrix.git
+cd agent-awtrix
+bun run rex-awtrix --once  # Inspect Rex status without writing to the clock
+bun run rex-awtrix         # Start the AWTRIX writer in the foreground
+```
+
+The writer reads program status from terminal blocks in all local Rex sessions.
+It uses the same colors and scrolling notification settings as the Herdr
+plugin, with Rex session names in the notification text. If multiple states are
+present, the pixel cycles through them every two seconds; newly blocked programs
+jump to amber. Rex's `error` also shows amber. Programs must report status to Rex
+via OSC 7501 for the writer to see them.
+
+Set `awtrixUrl` in `~/.config/rex-awtrix/awtrix.json` (see
+[`awtrix.json.example`](awtrix.json.example)). If that file does not exist, the
+writer can reuse the existing Herdr plugin configuration. Set
+`REX_AWTRIX_CONFIG_PATH` to select another file or `REX_AWTRIX_BIN` to give the
+absolute path to `rex`. The existing `HERDR_AWTRIX_*` overrides also work.
+
+Use Ctrl+C or `bun run rex-awtrix --stop` to clear the pixel and stop the writer.
+`--test` checks the colors and scrolling text; `--off` clears the pixel. Both
+backends share the per-user writer lock, so stop the old writer before switching.
+
+## Herdr behavior
 
 By default the plugin uses indicator 3 on the AWTRIX endpoint configured
 locally:
@@ -106,7 +135,7 @@ matrix they sit at these positions. This is a status dot, not an app icon:
 
 Set `indicator` to whichever pixel you want to use.
 
-## Install
+## Install the Herdr plugin
 
 Requires Herdr **0.9.1 or newer**, a POSIX shell, `curl`, `tar` and either
 `sha256sum` or `shasum`. **No Bun, Node or compiler is needed to install or run.**
@@ -118,7 +147,7 @@ local network.
 but has not been verified on a real AWTRIX 3 device.
 
 ```sh
-herdr plugin install saplaum/herdr-awtrix
+herdr plugin install saplaum/agent-awtrix
 ```
 
 Installation downloads the matching standalone executable from the GitHub
@@ -127,6 +156,9 @@ that it runs before Herdr registers the plugin. Missing releases, unsupported
 platforms and checksum failures abort installation instead of leaving a broken
 start action. Checksums detect corruption; they are not independent signatures
 of the release author.
+
+The Herdr plugin keeps its existing `saplaum.herdr-awtrix` ID for action
+bindings and configuration.
 
 Then create `awtrix.json` in the directory printed by:
 
@@ -333,7 +365,7 @@ bun run typecheck
 bun run build                             # prepare bin/ for local plugin actions
 bun run index.ts --once                   # what the plugin sees right now
 HERDR_AWTRIX_URL=http://clock.local bun run index.ts   # run it in the foreground
-herdr plugin link /path/to/herdr-awtrix   # register this checkout, instead of a GitHub install
+herdr plugin link /path/to/agent-awtrix   # register this checkout, instead of a GitHub install
 ```
 
 `herdr plugin link` runs no build commands: run `bun run build` before linking

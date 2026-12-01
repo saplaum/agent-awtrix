@@ -55,7 +55,7 @@ function configure(extra: Record<string, unknown> = {}): void {
   writeFileSync(configPath, JSON.stringify({ awtrixUrl: url, pollMs: 50, timeoutMs: 200, notify: false, ...extra }))
 }
 
-function start(args: string[] = [], throughLauncher = false) {
+function start(args: string[] = [], throughLauncher = false, overrides: NodeJS.ProcessEnv = {}) {
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (key.startsWith("HERDR_AWTRIX_") || key.startsWith("HERDR_PLUGIN_")) delete env[key]
@@ -70,7 +70,7 @@ function start(args: string[] = [], throughLauncher = false) {
   const child = spawn(throughLauncher ? process.execPath : executable, command, {
     cwd: join(import.meta.dir, ".."),
     env: { ...env, ...(binary ? { PATH: "" } : {}), HOME: directory, HERDR_SOCKET_PATH: socketPath, HERDR_AWTRIX_CONFIG_PATH: configPath,
-      HERDR_PLUGIN_STATE_DIR: join(directory, "state") },
+      HERDR_PLUGIN_STATE_DIR: join(directory, "state"), ...overrides },
     stdio: ["ignore", "pipe", "pipe"],
   })
   children.push(child)
@@ -109,6 +109,26 @@ beforeEach(async () => {
   configure()
   session = serveSession(socketPath)
   await once(session, "listening")
+})
+
+test("Rex writer rotates between reported states even with a long polling interval", async () => {
+  const rex = join(directory, "rex")
+  writeFileSync(rex, `#!/bin/sh
+shift 3
+case "$1 $2" in
+  "ls --json") echo '{"sessions":[{"session_id":"fixture","label":"Project"}]}' ;;
+  "block ls") echo '{"blocks":[{"block_id":"terminal","creator_name":"com.superlogical.terminal","placement":"placed"}]}' ;;
+  "block call") echo '{"records":[{"id":"a","app":"opencode","state":"working"},{"id":"b","app":"opencode","state":"done"}]}' ;;
+  *) echo "Unexpected Rex arguments: $*" >&2; exit 1 ;;
+esac
+`, { mode: 0o700 })
+  configure({ pollMs: 60_000, timeoutMs: 2_000 })
+  const writer = start(["--rex"], false, { REX_AWTRIX_BIN: rex, REX_AWTRIX_CONFIG_PATH: configPath })
+  await until(() => writes.some(({ body }) => body.color === "#00ff00"), writer.output)
+  await until(() => writes.some(({ body }) => body.color === "#0080ff"), writer.output)
+  writer.child.kill("SIGTERM")
+  expect(await writer.exit).toBe(0)
+  expect(writes.at(-1)?.body.on).toBe(false)
 })
 
 afterEach(async () => {

@@ -1,11 +1,5 @@
 #!/usr/bin/env bun
-// Herdr -> AWTRIX indicator.
-//
-// Every 500 ms this reads the whole Herdr session and paints one AWTRIX
-// indicator pixel with the highest-priority state any agent in it is in. Herdr
-// already aggregates the state of every agent it manages — opencode, pi, agy,
-// claude, and the rest — so one pixel speaks for the whole terminal, and no
-// agent-specific code is needed.
+// Agent AWTRIX reads Herdr by default or Rex with --rex.
 //
 // Modes:
 //   (none)   run the poller, which is what the [[startup]] hook starts
@@ -19,6 +13,7 @@ import { defaultConfigPath, loadConfig } from "./src/config"
 import { sessionSnapshot } from "./src/herdr"
 import { attentionColor, attentionText } from "./src/notify"
 import { createPainter } from "./src/painter"
+import { rexSnapshot } from "./src/rex"
 import { requestWriterStop, tryAcquireWriter, writerLockPath } from "./src/ownership"
 import {
   herdrStatusToState,
@@ -29,7 +24,12 @@ import {
   type Summary,
 } from "./src/state"
 
-const LOG = "[herdr-awtrix]"
+const rex = process.argv.includes("--rex")
+const name = "Agent AWTRIX"
+const LOG = `[agent-awtrix:${rex ? "rex" : "herdr"}]`
+const readSnapshot = rex ? rexSnapshot : sessionSnapshot
+const readConfig = () => loadConfig(rex)
+const configPath = () => defaultConfigPath(rex)
 
 /** The states `--test` walks through, in the order that tells them apart. */
 const TEST_ORDER: State[] = ["working", "blocked", "done", "idle"]
@@ -70,18 +70,19 @@ function describe(summary: Summary): string {
 }
 
 function usage(): void {
-  console.log(`herdr-awtrix — drives an AWTRIX indicator with your Herdr session
+  const command = rex ? "bun run rex-awtrix" : "bun run index.ts"
+  console.log(`${name} — drives an AWTRIX indicator with ${rex ? "Rex" : "Herdr"} program status
 
 Usage:
-  herdr-awtrix           poll the session and drive the indicator
-  herdr-awtrix --once    print the current state, write nothing
-  herdr-awtrix --test    cycle the indicator through every state
-  herdr-awtrix --off     turn the indicator off
-  herdr-awtrix --stop    ask the running writer to clear the pixel and exit
+  ${command}           poll and drive the indicator
+  ${command} --once    print the current state, write nothing
+  ${command} --test    cycle the indicator through every state
+  ${command} --off     turn the indicator off
+  ${command} --stop    ask the running writer to clear the pixel and exit
 
-From source: bun run index.ts [options]
+Installed Herdr executable: herdr-awtrix [options]
 
-Config: ${defaultConfigPath()}
+Config: ${configPath()}
   {
     "awtrixUrl": "http://clock.local",
     "indicator": 3,
@@ -92,12 +93,12 @@ Config: ${defaultConfigPath()}
 
 Environment (a plugin started by Herdr does not inherit your shell, so prefer
 the file): HERDR_AWTRIX_URL, HERDR_AWTRIX_INDICATOR, HERDR_AWTRIX_POLL_MS,
-HERDR_AWTRIX_API, HERDR_AWTRIX_CONFIG_PATH.`)
+HERDR_AWTRIX_API, HERDR_AWTRIX_CONFIG_PATH.${rex ? "\nRex: REX_AWTRIX_CONFIG_PATH, REX_AWTRIX_BIN." : ""}`)
 }
 
 async function reportOnce(): Promise<void> {
-  const config = loadConfig()
-  const snapshot = await sessionSnapshot(config.timeoutMs)
+  const config = readConfig()
+  const snapshot = await readSnapshot(config.timeoutMs)
   const summary = summarize(snapshot.panes)
   const color = config.colors[summary.state]
 
@@ -132,9 +133,9 @@ async function reportOnce(): Promise<void> {
 }
 
 async function cycle(interrupted: () => boolean): Promise<void> {
-  const config = loadConfig()
+  const config = readConfig()
   if (!config.awtrixUrl) {
-    console.error(`${LOG} no AWTRIX URL configured; set awtrixUrl in ${defaultConfigPath()}`)
+    console.error(`${LOG} no AWTRIX URL configured; set awtrixUrl in ${configPath()}`)
     process.exitCode = 1
     return
   }
@@ -147,7 +148,7 @@ async function cycle(interrupted: () => boolean): Promise<void> {
       await device.set(state)
       await new Promise((resolve) => setTimeout(resolve, 1_500))
     }
-    if (!interrupted()) await device.notify("Herdr-AWTRIX", config.colors.done)
+    if (!interrupted()) await device.notify(`${name} test`, config.colors.done)
     console.log(`${LOG} done`)
   } finally {
     await device.clear()
@@ -155,9 +156,9 @@ async function cycle(interrupted: () => boolean): Promise<void> {
 }
 
 async function turnOff(): Promise<void> {
-  const config = loadConfig()
+  const config = readConfig()
   if (!config.awtrixUrl) {
-    console.error(`${LOG} no AWTRIX URL configured; set awtrixUrl in ${defaultConfigPath()}`)
+    console.error(`${LOG} no AWTRIX URL configured; set awtrixUrl in ${configPath()}`)
     process.exitCode = 1
     return
   }
@@ -183,19 +184,20 @@ async function exclusiveAction(action: (interrupted: () => boolean) => Promise<v
 }
 
 async function daemon(): Promise<void> {
-  if (!process.env.HERDR_SOCKET_PATH) {
+  const socket = rex ? undefined : process.env.HERDR_SOCKET_PATH
+  if (!rex && !socket) {
     console.error(`${LOG} HERDR_SOCKET_PATH is not set: this plugin must be started by Herdr`)
     process.exitCode = 1
     return
   }
 
-  let config = loadConfig()
-  const socket = process.env.HERDR_SOCKET_PATH
-  if (config.sessionSocketPath && config.sessionSocketPath !== socket) {
+  let config = readConfig()
+  if (socket && config.sessionSocketPath && config.sessionSocketPath !== socket) {
     console.log(`${LOG} this is not the selected session; exiting without writing`)
     return
   }
   const socketIdentity = () => {
+    if (!socket) return undefined
     const info = statSync(socket, { bigint: true })
     return `${info.dev}:${info.ino}`
   }
@@ -261,6 +263,13 @@ async function daemon(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   let shutdownPromise: Promise<void> | undefined
   let sessionFailureRun = 0
+  let visibleStates: State[] = []
+  let rotationStartedAt = 0
+
+  function paintRexState(): void {
+    const step = Math.floor((Date.now() - rotationStartedAt) / 2_000)
+    painter.want(visibleStates[step % visibleStates.length] ?? "idle")
+  }
 
   /**
    * Every agent that was doing something at the last poll, as `pane:status`.
@@ -322,8 +331,8 @@ async function daemon(): Promise<void> {
   async function tick(): Promise<void> {
     if (stopped) return
     try {
-      const next = loadConfig()
-      if (next.sessionSocketPath !== config.sessionSocketPath) {
+      const next = readConfig()
+      if (socket && next.sessionSocketPath !== config.sessionSocketPath) {
         throw new Error("sessionSocketPath changes require a writer restart")
       }
       config = next
@@ -340,11 +349,11 @@ async function daemon(): Promise<void> {
 
     if (!config.awtrixUrl && !warnedNoUrl) {
       warnedNoUrl = true
-      console.warn(`${LOG} no AWTRIX URL configured; set awtrixUrl in ${defaultConfigPath()}`)
+      console.warn(`${LOG} no AWTRIX URL configured; set awtrixUrl in ${configPath()}`)
     }
 
     try {
-      const snapshot = await sessionSnapshot(config.timeoutMs)
+      const snapshot = await readSnapshot(config.timeoutMs)
       if (stopped) return
       if (socketIdentity() !== generation) {
         await shutdown("session socket replaced")
@@ -360,10 +369,20 @@ async function daemon(): Promise<void> {
         console.log(`${LOG} ${describe(summary)}`)
       }
 
-      // The device is told what is true now, or nothing at all.
-      painter.want(summary.state)
-
       const notable = notableAgents(snapshot.panes, snapshot.workspaces ?? [])
+      if (rex) {
+        const states = (["blocked", "working", "done"] as const)
+          .filter((state) => summary.counts[state] > 0)
+        const newBlock = notable.some((agent) =>
+          agent.status === "blocked" && !attention.has(attentionKey(agent)),
+        )
+        if (newBlock || states.join() !== visibleStates.join()) rotationStartedAt = Date.now()
+        visibleStates = states
+        paintRexState()
+      } else {
+        painter.want(summary.state)
+      }
+
       const appeared = notable.filter(
         (agent) =>
           !attention.has(attentionKey(agent)) &&
@@ -435,10 +454,11 @@ async function daemon(): Promise<void> {
     if (stopped) return
     const reason = retirementReason()
     if (reason) void shutdown(reason).catch(fatalShutdown)
+    else if (rex && visibleStates.length > 1) paintRexState()
   }, 250)
 
   console.log(
-    `${LOG} watching ${process.env.HERDR_SOCKET_PATH} every ${config.pollMs} ms` +
+    `${LOG} watching ${socket ?? "Rex sessions"} every ${config.pollMs} ms` +
       (config.awtrixUrl
         ? `, writing to ${config.awtrixUrl}` +
           (config.notify ? ` (announcing ${config.notifyStates.join("/")})` : "")
@@ -452,7 +472,7 @@ async function daemon(): Promise<void> {
 
 async function main(): Promise<void> {
   const args = new Set(process.argv.slice(2))
-  const known = ["--help", "-h", "--once", "--stop", "--test", "--off"]
+  const known = ["--help", "-h", "--once", "--stop", "--test", "--off", "--rex"]
   if ([...args].some((arg) => !known.includes(arg))) throw new Error("unknown argument; use --help")
   if (["--once", "--stop", "--test", "--off"].filter((mode) => args.has(mode)).length > 1) {
     throw new Error("choose exactly one mode; use --help")

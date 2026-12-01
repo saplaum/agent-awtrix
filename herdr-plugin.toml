@@ -1,13 +1,13 @@
 # Herdr plugin manifest.
 #
-# Local development:  herdr plugin link /path/to/herdr-awtrix
-# Publish:            herdr plugin install saplaum/herdr-awtrix
+# Local development:  herdr plugin link /path/to/agent-awtrix
+# Publish:            herdr plugin install saplaum/agent-awtrix
 #
 # Install downloads a version-pinned standalone binary and verifies its checksum.
 # Local links: run `bun run build` first; linking does not run build commands.
 
 id = "saplaum.herdr-awtrix"
-name = "AWTRIX Indicator"
+name = "Agent AWTRIX"
 version = "0.2.0"
 min_herdr_version = "0.9.1"
 description = "Drives an AWTRIX indicator pixel with the state of every agent in your Herdr session"

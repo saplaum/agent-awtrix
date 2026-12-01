@@ -1,15 +1,16 @@
 {
-  "name": "herdr-awtrix",
+  "name": "agent-awtrix",
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Herdr plugin that drives an AWTRIX indicator over HTTP",
+  "description": "Rex and Herdr agent status on an AWTRIX clock",
   "engines": {
     "bun": ">=1.4.2"
   },
   "scripts": {
     "start": "bun run index.ts",
     "build": "bun run scripts/build.ts",
+    "rex-awtrix": "bun run index.ts --rex",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

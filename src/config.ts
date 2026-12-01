@@ -86,19 +86,23 @@ const DEFAULT_CONFIG: ResolvedConfig = {
 }
 
 /** Where a config file may live, most specific first. */
-export function configPaths(): string[] {
+export function configPaths(rex = false): string[] {
   const paths: string[] = []
+  if (rex && process.env.REX_AWTRIX_CONFIG_PATH) paths.push(process.env.REX_AWTRIX_CONFIG_PATH)
   const overlay = process.env.HERDR_AWTRIX_CONFIG_PATH
   if (overlay) paths.push(overlay)
+  if (rex) paths.push(defaultConfigPath(true))
   const pluginDir = process.env.HERDR_PLUGIN_CONFIG_DIR
   if (pluginDir) paths.push(join(pluginDir, "awtrix.json"))
+  if (rex) paths.push(join(homedir(), ".config", "herdr", "plugins", "config", "saplaum.herdr-awtrix", "awtrix.json"))
   paths.push(join(homedir(), ".config", "herdr", "awtrix.json"))
 
   return paths
 }
 
 /** The path to write the config to, which is the one Herdr gives the plugin. */
-export function defaultConfigPath(): string {
+export function defaultConfigPath(rex = false): string {
+  if (rex) return join(homedir(), ".config", "rex-awtrix", "awtrix.json")
   const pluginDir = process.env.HERDR_PLUGIN_CONFIG_DIR
 
   return pluginDir
@@ -119,8 +123,8 @@ function envOverrides(): AwtrixConfig {
   return overrides
 }
 
-function readConfigFile(): unknown {
-  for (const path of configPaths()) {
+function readConfigFile(rex: boolean): unknown {
+  for (const path of configPaths(rex)) {
     if (!existsSync(path)) continue
 
     try {
@@ -138,8 +142,8 @@ function readConfigFile(): unknown {
  * Merge the defaults, the config file and the environment. Called again on
  * every poll. Callers retain their last good configuration on a reload error.
  */
-export function loadConfig(): ResolvedConfig {
-  return resolveConfig(readConfigFile(), envOverrides())
+export function loadConfig(rex = false): ResolvedConfig {
+  return resolveConfig(readConfigFile(rex), envOverrides())
 }
 
 function object(value: unknown, name: string): Record<string, unknown> {
