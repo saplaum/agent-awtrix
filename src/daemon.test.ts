@@ -116,9 +116,7 @@ test("Rex writer rotates between reported states even with a long polling interv
   writeFileSync(rex, `#!/bin/sh
 shift 3
 case "$1 $2" in
-  "ls --json") echo '{"sessions":[{"session_id":"fixture","label":"Project"}]}' ;;
-  "block ls") echo '{"blocks":[{"block_id":"terminal","creator_name":"com.superlogical.terminal","placement":"placed"}]}' ;;
-  "block call") echo '{"records":[{"id":"a","app":"opencode","state":"working"},{"id":"b","app":"opencode","state":"done"}]}' ;;
+  "do --json") echo '{"sessions":[{"session_id":"fixture","label":"Project","terminals":[{"block_id":"terminal","records":[{"id":"a","app":"opencode","state":"working"},{"id":"b","app":"opencode","state":"done"}]}]}]}' ;;
   *) echo "Unexpected Rex arguments: $*" >&2; exit 1 ;;
 esac
 `, { mode: 0o700 })

@@ -30,6 +30,7 @@ const LOG = `[agent-awtrix:${rex ? "rex" : "herdr"}]`
 const readSnapshot = rex ? rexSnapshot : sessionSnapshot
 const readConfig = () => loadConfig(rex)
 const configPath = () => defaultConfigPath(rex)
+const pollInterval = (pollMs: number) => rex ? Math.max(pollMs, 2_000) : pollMs
 
 /** The states `--test` walks through, in the order that tells them apart. */
 const TEST_ORDER: State[] = ["working", "blocked", "done", "idle"]
@@ -411,7 +412,7 @@ async function daemon(): Promise<void> {
         console.error(`${LOG} poll failed unexpectedly: ${String(error)}`)
         void shutdown("poll failure").catch(fatalShutdown)
       })
-    }, config.pollMs)
+    }, pollInterval(config.pollMs))
   }
 
   function shutdown(signal: string): Promise<void> {
@@ -458,7 +459,7 @@ async function daemon(): Promise<void> {
   }, 250)
 
   console.log(
-    `${LOG} watching ${socket ?? "Rex sessions"} every ${config.pollMs} ms` +
+    `${LOG} watching ${socket ?? "Rex sessions"} every ${pollInterval(config.pollMs)} ms` +
       (config.awtrixUrl
         ? `, writing to ${config.awtrixUrl}` +
           (config.notify ? ` (announcing ${config.notifyStates.join("/")})` : "")

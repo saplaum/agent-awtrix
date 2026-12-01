@@ -24,6 +24,7 @@ bun run rex-awtrix         # Start the AWTRIX writer in the foreground
 ```
 
 The writer reads program status from terminal blocks in all local Rex sessions.
+It uses one `rex do` snapshot per poll, with a minimum interval of two seconds.
 It uses the same colors and scrolling notification settings as the Herdr
 plugin, with Rex session names in the notification text. If multiple states are
 present, the pixel cycles through them every two seconds; newly blocked programs

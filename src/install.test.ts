@@ -149,7 +149,7 @@ binaryTest("real compiled executable survives packaging, verified installation a
   expect(installed.status).toBe(0)
   const launched = run("run.sh", ["--help"])
   expect(launched.status).toBe(0)
-  expect(launched.stdout).toContain("herdr-awtrix — drives an AWTRIX indicator")
+  expect(launched.stdout).toContain("Agent AWTRIX — drives an AWTRIX indicator")
 }, 20_000)
 
 test("manifest uses the installer and launcher, not an external Bun runtime", () => {

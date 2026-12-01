@@ -4,8 +4,6 @@ import type { PaneInfo, Snapshot } from "./herdr"
 
 const exec = promisify(execFile)
 
-type Session = { session_id: string; label?: string }
-type Block = { block_id: string; creator_name: string; placement: string }
 type ProgramStatus = {
   id?: string
   state: string
@@ -25,7 +23,8 @@ export function rexPanes(
   terminals: { block_id: string; records: ProgramStatus[] }[],
 ): PaneInfo[] {
   const statuses = new Map<string, ProgramStatus>()
-  for (const { block_id, records } of terminals) {
+  for (const { block_id, records: rawRecords } of terminals) {
+    const records = Array.from(rawRecords ?? [])
     for (const record of records) {
       // Some integrations mirror the same named agent into multiple terminals.
       // The root summary adds no information if a child shows the same state.
@@ -55,39 +54,44 @@ export function rexPanes(
   }))
 }
 
-export async function rexSnapshot(timeoutMs: number): Promise<Snapshot> {
-  async function read<T>(...args: string[]): Promise<T> {
-    const { stdout } = await exec(process.env.REX_AWTRIX_BIN || "rex", [
-      "--autostart=false", "--timeout", `${timeoutMs}ms`, ...args,
-    ], { timeout: timeoutMs, killSignal: "SIGKILL" })
-    return JSON.parse(stdout) as T
-  }
-
-  const { sessions } = await read<{ sessions: Session[] }>("ls", "--json")
-  const panes: PaneInfo[] = []
-  for (const session of sessions) {
-    const scope = ["-s", session.session_id]
-    const { blocks } = await read<{ blocks: Block[] }>("block", "ls", ...scope, "--json")
-    const terminals = blocks.filter((block) =>
-      block.creator_name === "com.superlogical.terminal" && block.placement === "placed",
-    )
-    const statuses: Parameters<typeof rexPanes>[1] = []
-    // Bound CLI fan-out even when a session has many tabs.
-    for (let offset = 0; offset < terminals.length; offset += 8) {
-      const batch = await Promise.all(terminals.slice(offset, offset + 8).map(async (block) => {
-        const { records } = await read<{ records: ProgramStatus[] }>(
-          "block", "call", ...scope, "-b", block.block_id, "program_status",
-        )
-        return { block_id: block.block_id, records }
+// `rex do` reuses one CLI process and connection for the entire snapshot.
+const SNAPSHOT_SCRIPT = `
+local terminal = "com.superlogical.terminal"
+local listing = assert(rex.call("session.list"))
+local sessions = {}
+for _, session in ipairs(listing.sessions or {}) do
+  local id = session.session_id
+  local blocks = assert(rex.call("session.list_blocks", {session_id = id}))
+  local terminals = {}
+  for _, block in ipairs(blocks.blocks or {}) do
+    if block.creator_name == terminal and block.placement == "placed" then
+      local status = assert(rex.block.call(terminal, "program_status", {
+        session_id = id, block_id = block.block_id
       }))
-      statuses.push(...batch)
-    }
-    panes.push(...rexPanes(session.session_id, statuses))
-  }
+      table.insert(terminals, {block_id = block.block_id, records = status.records})
+    end
+  end
+  table.insert(sessions, {session_id = id, label = session.label, terminals = terminals})
+end
+return {sessions = sessions}
+`
+
+export async function rexSnapshot(timeoutMs: number): Promise<Snapshot> {
+  const { stdout } = await exec(process.env.REX_AWTRIX_BIN || "rex", [
+    "--autostart=false", "--timeout", `${timeoutMs}ms`, "do", "--json", "-e", SNAPSHOT_SCRIPT,
+  ], { timeout: timeoutMs, killSignal: "SIGKILL" })
+  const { sessions } = JSON.parse(stdout) as { sessions: {
+    session_id: string
+    label?: string
+    terminals: Parameters<typeof rexPanes>[1]
+  }[] }
 
   return {
-    panes,
-    workspaces: sessions.map((session) => ({
+    // Rex Lua serializes empty tables as objects rather than arrays.
+    panes: Array.from(sessions ?? []).flatMap((session) =>
+      rexPanes(session.session_id, Array.from(session.terminals ?? [])),
+    ),
+    workspaces: Array.from(sessions ?? []).map((session) => ({
       workspace_id: session.session_id,
       label: session.label || "",
     })),
